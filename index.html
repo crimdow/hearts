@@ -6,6 +6,22 @@
 <title>Hearts Scorecard</title>
 <meta name="theme-color" content="#e4e5e8" id="tc">
 <script>try{var t=localStorage.getItem('hearts-theme'),d=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';document.getElementById('tc').content=d?'#1d1e22':'#e4e5e8'}catch(e){}</script>
+<script>
+// Refresh app: drop saved copies and the browser's cached files, then load the newest version.
+// The login, theme and anything you were in the middle of stay.
+async function refreshApp(dropPrefixes){
+  try{ Object.keys(localStorage).forEach(k => { if(dropPrefixes.some(p => k.startsWith(p))) localStorage.removeItem(k) }) }catch(e){}
+  try{ if(window.caches) for(const k of await caches.keys()) await caches.delete(k) }catch(e){}
+  try{ if(navigator.serviceWorker) for(const r of await navigator.serviceWorker.getRegistrations()) await r.unregister() }catch(e){}
+  const urls = new Set([location.pathname]);
+  try{ performance.getEntriesByType('resource').forEach(e => { const u = new URL(e.name); if(u.origin === location.origin && !u.pathname.startsWith('/api/')) urls.add(u.pathname + u.search) }) }catch(e){}
+  await Promise.all([...urls].map(u => fetch(u, { cache: 'reload', credentials: 'same-origin' }).catch(() => {})));
+  const q = new URLSearchParams(location.search); q.set('fresh', Date.now());
+  location.replace(location.pathname + '?' + q + location.hash);
+}
+// tidy the address after a refresh
+(function(){ try{ const q = new URLSearchParams(location.search); if(q.has('fresh')){ q.delete('fresh'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash) } }catch(e){} })();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -1106,6 +1122,8 @@ function liveSettingsHTML() {
     ${AUTH ? `<label class="switch" for="pf-cel"><input type="checkbox" id="pf-cel" ${pf.celebrate ? 'checked' : ''}><span class="track" aria-hidden="true"></span>Winner celebration</label>
     <div class="signed-in">${AUTH.who ? esc(AUTH.who()) : ''}</div>
     <button class="link" id="switch-login">Sign out</button>` : ''}
+    <div class="dn-label">App</div>
+    <button class="link" id="refresh-app">Refresh app</button>
   </div>`;
 }
 function bindLiveSettings() {
@@ -1113,6 +1131,7 @@ function bindLiveSettings() {
   if ($('#pf-pass')) $('#pf-pass').onchange = e => set('pass', e.target.checked);
   if ($('#pf-cel')) $('#pf-cel').onchange = e => set('celebrate', e.target.checked);
   if ($('#switch-login') && ui.pop === 'config') $('#switch-login').onclick = switchLogin;
+  if ($('#refresh-app')) $('#refresh-app').onclick = e => { e.currentTarget.textContent = 'Refreshing\u2026'; refreshApp([]); };
 }
 function closePop() { ui.pop = null; ui.popShown = null; ui.confirm = false; $('#layer').innerHTML = ''; }
 function openPop(kind) {
@@ -1302,12 +1321,13 @@ function drawPopNow() {
     layer.innerHTML = `<div class="scrim" id="scrim"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="vs-h">
       <div class="pop-head"><div><div class="sub">Viewer</div><h2 id="vs-h">Watching live</h2></div><button class="close" id="x" aria-label="Close">${X}</button></div>
       <p class="hint">The scorekeeper’s sheet updates here as they play.</p>
-      <div class="live-set">${modeHTML()}${coloursHTML()}</div>
+      <div class="live-set">${modeHTML()}${coloursHTML()}<div class="dn-label">App</div><button class="link" id="refresh-app">Refresh app</button></div>
       ${AUTH && AUTH.who ? `<div class="signed-in">${esc(AUTH.who())}</div>` : ''}
       <div class="pop-foot"><button class="link" id="switch-login">${AUTH ? 'Sign out' : 'Switch login'}</button><button class="primary" id="vs-ok" style="width:auto">Done</button></div>
     </div></div>`;
     $('#vs-ok').onclick = () => { closePop(); render(); };
     $('#switch-login').onclick = switchLogin;
+    $('#refresh-app').onclick = e => { e.currentTarget.textContent = 'Refreshing\u2026'; refreshApp([]); };
   } else if (ui.pop === 'config') {
     const locked = state.hands.length > 0 || (state.pending && state.pending.some(v => v != null));
     if (locked) {
