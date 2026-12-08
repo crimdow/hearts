@@ -147,6 +147,10 @@ tr.pending td{background:var(--soft)}
 .moon-link svg{width:16px;height:16px;color:#c9a227}
 
 .rec-body{display:flex;align-items:center;justify-content:center;gap:22px}
+.rec-extra{display:flex;flex-direction:column;align-items:center;gap:14px}
+.shart-big{border:0;background:var(--chip);width:68px;height:68px;border-radius:50%;font-size:30px;line-height:1;display:grid;place-items:center;cursor:pointer;opacity:.55;transition:background .15s,opacity .15s,box-shadow .15s;-webkit-tap-highlight-color:transparent}
+.shart-big .emo{font-size:30px;width:auto}
+.shart-big.on{opacity:1;background:rgba(139,90,43,.22);box-shadow:0 0 0 2px #8b5a2b inset}
 .moon-big{display:flex;flex-direction:column;align-items:center;gap:6px;color:#c9a227;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
 .moon-big .moon{width:40px;height:40px;padding:14px;box-sizing:content-box;border-radius:50%;background:var(--chip);transition:background .15s}
 .moon-big:hover .moon{background:rgba(201,162,39,.18)}
@@ -604,18 +608,20 @@ function heat(score) {
   return { bg: rampAt(ramp, t), hot: t >= ramp.flip };
 }
 const totals = () => state.players.map((_, i) => state.hands.reduce((a, h) => a + h.scores[i], 0));
+// a moonshart: a failed moon shot. Marked by hand when it was saved; older hands count a plain 25.
+const isShart = (h, i) => h.shart ? !!h.shart[i] : (h.scores[i] === 25 && h.moon == null);
 const pendingSum = (except = -1) => (state.pending || []).reduce((a, v, i) => a + (i === except || v == null ? 0 : v), 0);
 
 // ---------- sheet ----------
 function render() {
   if (ui.splash) return renderCardBack();
-  if (state.started && !state.over && !state.pending) { state.pending = state.players.map(() => null); save(); }
+  if (state.started && !state.over && !state.pending) { state.pending = state.players.map(() => null); state.pendingS = null; save(); }
   if (state.over) state.pending = null;
   const n = state.players.length, t = totals(), run = state.players.map(() => 0);
   const head = `<tr>${state.players.map(p => `<th scope="col"><span class="nm">${esc(p)}</span></th>`).join('')}</tr>`;
   let rows = state.hands.map((h, k) => `<tr>${h.scores.map((s, i) => {
     run[i] += s; const c = heat(run[i]);
-    return `<td class="c${c.hot ? ' hot' : ''}"><span class="w" style="background:${c.bg}"></span><span class="n">${s}</span>${h.moon === i ? MOON : ''}${s === 25 && h.moon == null ? '<span class="sharts" role="img" aria-label="Moonshart">💩</span>' : ''}</td>`;
+    return `<td class="c${c.hot ? ' hot' : ''}"><span class="w" style="background:${c.bg}"></span><span class="n">${s}</span>${h.moon === i ? MOON : ''}${isShart(h, i) ? '<span class="sharts" role="img" aria-label="Moonshart">💩</span>' : ''}</td>`;
   }).join('')}</tr>`).join('');
   if (state.pending) {
     rows += `<tr class="pending">${state.pending.map((v, i) =>
@@ -783,14 +789,16 @@ window.addEventListener('resize', fitNames);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitNames);
 // ---------- recording ----------
 function beginHand() {
-  if (!state.pending) { state.pending = state.players.map(() => null); save(); }
+  if (!state.pending) { state.pending = state.players.map(() => null); state.pendingS = null; save(); }
   render();
 }
 function openRecord(i) {
-  ui.who = i; ui.val = state.pending[i] ?? 0; openPop('record');
+  ui.who = i; ui.val = state.pending[i] ?? 0; ui.sh = state.pendingS && state.pendingS[i] != null ? state.pendingS[i] : null; openPop('record');
 }
 function saveRecord() {
   state.pending[ui.who] = ui.val;
+  state.pendingS = state.pendingS || {};
+  if (ui.sh == null) delete state.pendingS[ui.who]; else state.pendingS[ui.who] = ui.sh;
   const left = HAND_TOTAL - pendingSum();
   const blanks = state.pending.map((v, i) => v == null ? i : -1).filter(i => i >= 0);
   if (blanks.length === 1 && left === HAND_TOTAL) {                  // everyone else took 0: that's a moon shot
@@ -804,8 +812,9 @@ function saveRecord() {
   save(); closePop(); render();
 }
 function commit(scores, moon) {
-  state.hands.push({ scores, moon });
-  state.pending = null;
+  const shart = scores.map((v, k) => moon == null && v > 0 && (v === 25 || (state.pendingS && state.pendingS[k] === true)));
+  state.hands.push({ scores, moon, shart });
+  state.pending = null; state.pendingS = null;
   if (totals().some(x => x >= GAME_END)) { state.over = true; state.early = false; } // saved to stats when someone taps SEAL IT
   save(); closePop(); render();
   if (state.over) showCelebration(); else openPop('pass');
@@ -824,7 +833,7 @@ function gameSummary() {
   state.hands.forEach(h => { if (h.moon != null) { const nm = state.players[h.moon]; moons[nm] = (moons[nm] || 0) + 1; } });
   // moonsharts: a player took 25 in one hand (a failed moon shot)
   const moonsharts = {};
-  state.hands.forEach(h => h.scores.forEach((v, i) => { if (v === 25 && h.moon == null) moonsharts[state.players[i]] = (moonsharts[state.players[i]] || 0) + 1; }));
+  state.hands.forEach(h => h.scores.forEach((v, i) => { if (isShart(h, i)) moonsharts[state.players[i]] = (moonsharts[state.players[i]] || 0) + 1; }));
   return {
     endedAt: new Date().toISOString(), early: !!state.early, hands: state.hands.length,
     players: state.players.slice(), finals: t, winners: state.players.filter((_, i) => t[i] === low), moons, moonsharts
@@ -1175,7 +1184,10 @@ function drawPopNow() {
           <div class="big" id="big" aria-live="polite">${ui.val}<small>of ${max} left</small></div>
           <div class="nudges"><button class="nudge" id="up" aria-label="Plus one">+</button><button class="nudge" id="dn" aria-label="Minus one">−</button></div>
         </div>
-        ${canMoon ? `<button class="moon-big" id="moon" aria-label="${esc(state.players[i])} shot the moon">${MOON}</button>` : ''}
+        <div class="rec-extra">
+          ${canMoon ? `<button class="moon-big" id="moon" aria-label="${esc(state.players[i])} shot the moon">${MOON}</button>` : ''}
+          <button class="shart-big" id="shart" aria-pressed="false" aria-label="Moonshart: failed moon shot">${ICON_SHART}</button>
+        </div>
       </div>
       <button class="primary save" id="ok">Save</button>
     </div></div>`;
@@ -1184,6 +1196,8 @@ function drawPopNow() {
       const pct = max ? ui.val / max * 100 : 0;
       $('#vs-fill').style.height = pct + '%'; $('#vs-thumb').style.bottom = pct + '%';
       $('#big').firstChild.textContent = ui.val; vs.setAttribute('aria-valuenow', ui.val);
+      const on = ui.val === 25 || (ui.val > 0 && ui.sh === true);   // a 25 is always a moonshart; any other score only when tapped
+      $('#shart').classList.toggle('on', on); $('#shart').setAttribute('aria-pressed', on);
     };
     const setVal = v => { ui.val = Math.max(0, Math.min(max, v)); sync(); };
     const fromY = y => { const r = track.getBoundingClientRect(); setVal(Math.round((r.bottom - y) / r.height * max)); };
@@ -1195,6 +1209,7 @@ function drawPopNow() {
     };
     $('#dn').onclick = () => setVal(ui.val - 1);
     $('#up').onclick = () => setVal(ui.val + 1);
+    $('#shart').onclick = () => { if (ui.val === 25) return; ui.sh = ui.sh === true ? null : true; sync(); };
     $('#ok').onclick = saveRecord;
     if ($('#moon')) $('#moon').onclick = () => commit(state.players.map((_, k) => k === i ? 0 : HAND_TOTAL), i);
     sync(); vs.focus();
@@ -1207,7 +1222,7 @@ function drawPopNow() {
       <div class="pop-foot"><button class="link" id="mq-fix">Fix scores</button><button class="primary" id="mq-yes">Yes, moon shot</button></div>
     </div></div>`;
     $('#mq-yes').onclick = () => commit(state.players.map((_, k) => k === i ? 0 : HAND_TOTAL), i);
-    $('#mq-fix').onclick = () => { state.pending = state.pending.map(() => null); save(); closePop(); render(); };
+    $('#mq-fix').onclick = () => { state.pending = state.pending.map(() => null); state.pendingS = null; save(); closePop(); render(); };
   } else if (ui.pop === 'pin') {
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
     layer.innerHTML = `<div class="scrim" id="scrim"><div class="pop pin" role="dialog" aria-modal="true" aria-labelledby="pin-h">
