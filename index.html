@@ -101,7 +101,8 @@ td.c{font-size:var(--fc,24px);position:relative;color:#1c1f26}
 td.c .w{position:absolute;inset:4px 3px;border-radius:7px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
 td.c .n{position:relative}
 td.c.hot{color:#fff}
-td.c .sharts{position:relative;font-size:.55em;margin-left:2px;vertical-align:.1em;line-height:1}
+td.c .sharts{position:relative;display:inline-block;width:.66em;height:.66em;margin-left:2px;vertical-align:0;line-height:1}
+td.c .sharts svg{display:block;width:100%;height:100%}
 td.c .moon{position:relative;width:.6em;height:.6em;margin-left:1px;vertical-align:0;color:#8a6a00}
 td.c.hot .moon{color:#ffe38a}
 tfoot td{font-size:var(--ft,26px);border-top:1.5px solid var(--ink);padding-top:4px}
@@ -149,7 +150,7 @@ tr.pending td{background:var(--soft)}
 .rec-body{display:flex;align-items:center;justify-content:center;gap:22px}
 .rec-extra{display:flex;flex-direction:column;align-items:center;gap:14px}
 .shart-big{border:0;background:var(--chip);width:68px;height:68px;border-radius:50%;font-size:30px;line-height:1;display:grid;place-items:center;cursor:pointer;opacity:.55;transition:background .15s,opacity .15s,box-shadow .15s;-webkit-tap-highlight-color:transparent}
-.shart-big .emo{font-size:30px;width:auto}
+.shart-big svg{width:40px;height:40px}
 .shart-big.on{opacity:1;background:rgba(139,90,43,.22);box-shadow:0 0 0 2px #8b5a2b inset}
 .moon-big{display:flex;flex-direction:column;align-items:center;gap:6px;color:#c9a227;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
 .moon-big .moon{width:40px;height:40px;padding:14px;box-sizing:content-box;border-radius:50%;background:var(--chip);transition:background .15s}
@@ -256,8 +257,8 @@ table.stats th.ic-pct,table.stats th.ic-hands,table.stats th.ic-worst{color:var(
 .lg svg{flex:none;width:17px;height:17px}
 .lg .moon{width:15px;height:15px;color:#c9a227}
 .lg.ic-win{color:var(--pencil)}.lg.ic-win svg{color:#c9a227}.lg.ic-bust svg,.lg.ic-pts svg{color:var(--accent)}
-table.stats th .emo{font-size:15px;line-height:1;filter:none}
-.lg .emo{font-size:15px;width:17px;text-align:center;line-height:1}
+table.stats th .whiff{width:17px;height:17px}
+.lg .whiff{width:17px;height:17px}
 table.stats th.ic-pts{color:var(--accent)}
 table.stats th.sortable{cursor:pointer;position:relative;user-select:none;-webkit-tap-highlight-color:transparent}
 table.stats th.sortable.on{box-shadow:inset 0 -2px 0 currentColor}
@@ -509,7 +510,12 @@ const ICON_PCT = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.2" c
 const ICON_HAND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.8 11v4.6a5.2 5.2 0 0 0 5.2 5.2h.8a5.2 5.2 0 0 0 5.2-5.2V11z" fill="currentColor"/><path d="M8.6 11.5V6.2M11.6 11.5V4.4M14.6 11.5V5M17.4 11.5V7.6M6.9 14.6L4.6 11.9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
 const ICON_THUMB = '<svg viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(180 12 12)"><path d="M2.5 10h3.8v11H2.5z" fill="currentColor"/><path d="M8 21V10l3.8-7c1.5 0 2.6 1.3 2.3 2.8L13.5 9H19.6a2 2 0 0 1 2 2.3l-1.3 7.6A2 2 0 0 1 18.3 21H8z" fill="currentColor"/></g></svg>';
 const ICON_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-8.3-5-8.3-10.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.3 2.6c0 5.9-8.3 10.9-8.3 10.9z" fill="currentColor"/></svg>';
-const ICON_SHART = '<span class="emo" aria-hidden="true">💩</span>';
+// failed moonshot: the moon with a small red X (each copy gets its own mask id so copies never clash)
+let shartN = 0;
+function shartIcon() {
+  const id = 'fm' + (++shartN), X = 'M7.4 10.5l6.8 5.4M14.2 10.5l-6.8 5.4';
+  return `<svg class="whiff" viewBox="0 0 24 24" aria-hidden="true"><mask id="${id}"><rect width="24" height="24" fill="#fff"/><path d="M8.1 10.5L13.5 15.9M13.5 10.5L8.1 15.9" stroke="#000" stroke-width="2.8" stroke-linecap="round"/></mask><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z" fill="#c9a227" mask="url(#${id})"/><path d="M8.1 10.5L13.5 15.9M13.5 10.5L8.1 15.9" stroke="#d45b6c" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>`;
+}
 const ICON_GAMES = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="10" height="14" rx="2" transform="rotate(-10 8.5 12.5)" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="10" y="4" width="10" height="14" rx="2" transform="rotate(8 15 11)" fill="currentColor"/></svg>';
 const X = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
@@ -621,7 +627,7 @@ function render() {
   const head = `<tr>${state.players.map(p => `<th scope="col"><span class="nm">${esc(p)}</span></th>`).join('')}</tr>`;
   let rows = state.hands.map((h, k) => `<tr>${h.scores.map((s, i) => {
     run[i] += s; const c = heat(run[i]);
-    return `<td class="c${c.hot ? ' hot' : ''}"><span class="w" style="background:${c.bg}"></span><span class="n">${s}</span>${h.moon === i ? MOON : ''}${isShart(h, i) ? '<span class="sharts" role="img" aria-label="Moonshart">💩</span>' : ''}</td>`;
+    return `<td class="c${c.hot ? ' hot' : ''}"><span class="w" style="background:${c.bg}"></span><span class="n">${s}</span>${h.moon === i ? MOON : ''}${isShart(h, i) ? `<span class="sharts" role="img" aria-label="Failed moonshot">${shartIcon()}</span>` : ''}</td>`;
   }).join('')}</tr>`).join('');
   if (state.pending) {
     rows += `<tr class="pending">${state.pending.map((v, i) =>
@@ -831,7 +837,7 @@ function gameSummary() {
   const t = totals(), low = Math.min(...t);
   const moons = {};
   state.hands.forEach(h => { if (h.moon != null) { const nm = state.players[h.moon]; moons[nm] = (moons[nm] || 0) + 1; } });
-  // moonsharts: a player took 25 in one hand (a failed moon shot)
+  // failed moonshots ("moonsharts" in the data): a player took 25, or the scorekeeper marked one
   const moonsharts = {};
   state.hands.forEach(h => h.scores.forEach((v, i) => { if (isShart(h, i)) moonsharts[state.players[i]] = (moonsharts[state.players[i]] || 0) + 1; }));
   return {
@@ -1186,7 +1192,7 @@ function drawPopNow() {
         </div>
         <div class="rec-extra">
           ${canMoon ? `<button class="moon-big" id="moon" aria-label="${esc(state.players[i])} shot the moon">${MOON}</button>` : ''}
-          <button class="shart-big" id="shart" aria-pressed="false" aria-label="Moonshart: failed moon shot">${ICON_SHART}</button>
+          <button class="shart-big" id="shart" aria-pressed="false" aria-label="Failed moonshot">${shartIcon()}</button>
         </div>
       </div>
       <button class="primary save" id="ok">Save</button>
@@ -1280,12 +1286,12 @@ function drawPopNow() {
       { k: 'wins', l: 'Wins', cls: 'ic-win', t: 'Wins', i: ICON_WIN, v: r => r.wins },
       { k: 'pct', l: 'Win %', cls: 'ic-pct', t: 'Win percentage', i: ICON_PCT, v: r => r.games ? Math.round(100 * r.wins / r.games) + '%' : '–' },
       { k: 'moons', l: 'Moonshots', t: 'Moon shots', i: MOON, v: r => r.moons },
-      { k: 'sharts', l: 'Moonsharts', t: 'Moonsharts', i: ICON_SHART, v: r => r.sharts },
       { k: 'busts', l: 'Broke 100 in a complete game', cls: 'ic-bust', t: 'Broke 100 in a complete game', i: ICON_BUST, v: r => r.busts },
       { k: 'worst', l: 'Highest score in a game', cls: 'ic-worst', t: 'Highest score in a game', i: ICON_THUMB, v: r => r.worst },
       { k: 'games', l: 'Games played', cls: 'ic-games', t: 'Games played', i: ICON_GAMES, v: r => r.games },
       { k: 'hands', l: 'Hands played', cls: 'ic-hands', t: 'Hands played', i: ICON_HAND, v: r => r.hands },
-      { k: 'points', l: 'Total hearts taken', cls: 'ic-pts', t: 'Total hearts taken', i: ICON_HEART, v: r => r.points }
+      { k: 'points', l: 'Total hearts taken', cls: 'ic-pts', t: 'Total hearts taken', i: ICON_HEART, v: r => r.points },
+      { k: 'sharts', l: 'Failed moonshots', t: 'Failed moonshots', get i() { return shartIcon(); }, v: r => r.sharts }
     ];
     const sort = ui.statSort || { k: 'wins', d: -1 };
     const th = (k, cls, t, inner) => `<th scope="col" class="sortable ${cls || ''}${sort.k === k ? ' on' : ''}" data-sort="${k}" tabindex="0" role="columnheader" aria-sort="${sort.k === k ? (sort.d < 0 ? 'descending' : 'ascending') : 'none'}" aria-label="${esc(t)}" title="${esc(t)}">${inner}${sort.k === k ? `<i class="arr" aria-hidden="true">${sort.d < 0 ? '▼' : '▲'}</i>` : ''}</th>`;
