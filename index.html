@@ -249,6 +249,9 @@ table.stats th.ic-win{color:#c9a227}
 table.stats th.ic-bust{color:var(--accent)}
 table.stats th.ic-games{color:var(--pencil)}
 table.stats th.ic-pct,table.stats th.ic-hands,table.stats th.ic-worst{color:var(--pencil)}
+.season-wrap{position:relative;margin:0 0 12px}
+.season-pick{appearance:none;-webkit-appearance:none;width:100%;border:0;border-radius:14px;padding:12px 40px 12px 14px;background:var(--chip) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7079' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;color:inherit;font-family:var(--ui);font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+.new-season{display:block;margin:18px auto 4px;font-family:var(--ui);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .hd-btns{display:flex;gap:8px}
 .hd-btns .close{font-family:var(--ui);font-size:18px;font-weight:700;color:var(--pencil)}
 .hd-btns .close.on{background:var(--accent);color:#fff}
@@ -273,6 +276,11 @@ table.stats th svg{width:17px;height:17px}
 .avgs.four{grid-template-columns:repeat(4,1fr);gap:6px}
 .avgs.four .avg b{font-size:21px}
 .avgs.four .avg span{font-size:9px;letter-spacing:.03em}
+.avgs.five{grid-template-columns:repeat(5,1fr);gap:5px}
+.avgs.five .avg{padding:10px 2px}
+.avgs.five .avg b{font-size:19px}
+.avgs.five .avg span{font-size:8px;letter-spacing:.02em;line-height:1.15}
+.avgs.four .avg{padding:10px 3px}
 .avg-cap{margin-top:14px;margin-bottom:-6px;text-align:center;font-family:var(--ui);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--pencil)}
 table.stats th:first-child,table.stats td:first-child{text-align:left}
 table.stats tbody tr+tr td{border-top:1px solid var(--line)}
@@ -517,7 +525,7 @@ const ICON_GAMES = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y=
 const X = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
 // Roles and live sync. AUTH/LIVE/REFRESH are filled in by the Supabase connection when one is configured.
-let AUTH = null, LIVE = null, REFRESH = null, liveStarted = false, pushTimer = null;
+let AUTH = null, LIVE = null, SEASONS = null, REFRESH = null, liveStarted = false, pushTimer = null;
 let role = 'editor';
 const CLIENT = Math.random().toString(36).slice(2, 10);
 const canEdit = () => role === 'editor';
@@ -830,6 +838,26 @@ function newGame() { state.gameId = 'g' + Date.now().toString(36) + Math.random(
 
 // ---------- stats (one database document per finished game) ----------
 let games = [];
+// Seasons: stats start over without deleting anything. A season is just a start time, kept in hearts_live (key "seasons"),
+// so every phone agrees. Season 1 has no start; Season n+1 starts at seasons[n-1]. A game belongs to the season it was sealed in.
+let seasons = [], seasonsSub = false;
+const seasonCount = () => seasons.length + 1;
+const seasonOf = g => { const t = g.endedAt || ''; let n = 1; seasons.forEach((st, i) => { if (t >= st) n = i + 2; }); return n; };
+const statSeason = () => ui.statSeason == null ? seasonCount() : Math.min(ui.statSeason, seasonCount());   // 0 = all time
+const seasonGames = () => { const n = statSeason(); return n === 0 ? games : games.filter(g => seasonOf(g) === n); };
+const shortDate = iso => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+function seasonLabel(n) {
+  if (n === 0) return 'All time';
+  if (seasonCount() === 1) return 'Season 1';
+  const from = n > 1 ? seasons[n - 2] : null, to = n < seasonCount() ? seasons[n - 1] : null;
+  return `Season ${n} · ${from && to ? shortDate(from) + ' to ' + shortDate(to) : from ? 'since ' + shortDate(from) : 'until ' + shortDate(to)}`;
+}
+async function loadSeasons() {
+  if (!SEASONS) return;
+  const set = l => { seasons = (l || []).filter(x => typeof x === 'string').sort(); if (ui.pop === 'stats') drawPop(); };
+  const l = await SEASONS.load(); if (l) set(l);
+  if (!seasonsSub) { seasonsSub = true; SEASONS.subscribe(set); }
+}
 function gameSummary() {
   const t = totals(), low = Math.min(...t);
   const moons = {};
@@ -858,26 +886,31 @@ async function unrecordGame() {
 }
 // Totals and per-game averages across every saved game (averages to the nearest tenth)
 function groupStats() {
-  const n = games.length;
+  const games = seasonGames(), n = games.length;
   if (!n) return null;
   const sum = f => games.reduce((a, g) => a + f(g), 0);
   const avg = f => (sum(f) / n).toFixed(1);
   const moons = g => Object.values(g.moons || {}).reduce((a, c) => a + (Number(c) || 0), 0);
   const reached = g => (g.finals || []).some(v => Number(v) >= GAME_END);
+  // failed moonshots: only games saved after they were tracked (they carry a moonsharts record) count toward the average
+  const sharts = g => Object.values(g.moonsharts || {}).reduce((a, c) => a + (Number(c) || 0), 0);
+  const tracked = games.filter(g => g.moonsharts != null);
   return {
     games: n,
     early: games.filter(g => g.early).length,
     moons: sum(moons),
+    sharts: sum(sharts),
     avgPlayers: avg(g => (g.players || []).length),
     avgHands: avg(g => Number(g.hands) || 0),
     avgMoons: avg(moons),
+    avgSharts: tracked.length ? (tracked.reduce((a, g) => a + sharts(g), 0) / tracked.length).toFixed(1) : '–',
     completion: Math.round(100 * games.filter(reached).length / n) + '%'
   };
 }
 function statsRows() {
   const by = {};
   const row = n => by[n] || (by[n] = { name: n, games: 0, wins: 0, moons: 0, busts: 0, hands: 0, worst: 0, points: 0, sharts: 0 });
-  games.forEach(g => {
+  seasonGames().forEach(g => {
     (g.players || []).forEach(n => { row(n).games++; row(n).hands += Number(g.hands) || 0; });
     (g.winners || []).forEach(n => row(n).wins++);
     Object.entries(g.moons || {}).forEach(([n, c]) => row(n).moons += Number(c) || 0);
@@ -1076,6 +1109,13 @@ function supabaseDb() { // (name kept from the Supabase days; the rest of the ap
     }
   };
 
+  // Seasons: the list of season start times, one shared record (only editors can change it)
+  SEASONS = {
+    async load() { try { const r = await byKey('hearts_live', 'seasons'); return r && r.state && Array.isArray(r.state.seasons) ? r.state.seasons : []; } catch (e) { return null; } },
+    async save(list) { await upsert('hearts_live', 'seasons', { state: { seasons: list }, updated_by: 'seasons', updated_at: new Date().toISOString() }); },
+    subscribe(cb) { listen('hearts_live/*', d => { if (d && d.record && d.record.key === 'seasons') cb((d.record.state || {}).seasons || []); }); }
+  };
+
   return {
     collection: table => ({
       onSnapshot(next, err) { (listeners[table] = listeners[table] || []).push({ next, err }); refresh(table); return () => {}; },
@@ -1156,6 +1196,7 @@ function bindLiveSettings() {
 function closePop() { ui.pop = null; ui.popShown = null; ui.confirm = false; $('#layer').innerHTML = ''; }
 function openPop(kind) {
   if ((kind === 'pass' || kind === 'kitty' || kind === 'deck') && !prefs().pass) { closePop(); render(); return; } // directions switched off for everyone: straight to the scorecard
+  if (kind === 'stats') loadSeasons();
   if (kind === 'config') { ui.order = shuffle(roster.slice()); ui.sel = state.players.filter(p => roster.includes(p)); ui.newName = ''; ui.addMsg = ''; }
   ui.pop = kind; drawPop();
 }
@@ -1267,6 +1308,21 @@ function drawPopNow() {
       hideCelebration(); closePop();
       state = fresh(); save(); render();
     };
+  } else if (ui.pop === 'seasonq') {
+    const next = seasonCount() + 1;
+    layer.innerHTML = `<div class="scrim" id="scrim"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="sq-h">
+      <div class="pop-head"><div><div class="sub">Fresh start</div><h2 id="sq-h">Start Season ${next}?</h2></div>
+        <button class="close" id="x" aria-label="Close">${X}</button></div>
+      <p class="hint">Stats start over for everyone. Season ${next - 1} stays under Stats → Season ${next - 1}, and nothing is deleted.</p>
+      <div class="pop-foot"><button class="link" id="sq-no">Cancel</button><button class="primary" id="sq-yes" style="width:auto">Start Season ${next}</button></div>
+    </div></div>`;
+    $('#sq-no').onclick = () => openPop('stats');
+    $('#sq-yes').onclick = async () => {
+      $('#sq-yes').disabled = true;
+      const list = [...seasons, new Date().toISOString()];
+      try { await SEASONS.save(list); seasons = list; ui.statSeason = null; openPop('stats'); }
+      catch (e) { $('#sq-yes').disabled = false; $('#sq-yes').textContent = 'Couldn’t save, try again'; }
+    };
   } else if (ui.pop === 'endq') {
     const t = totals(), low = Math.min(...t), lead = state.players.filter((_, k) => t[k] === low);
     layer.innerHTML = `<div class="scrim" id="scrim"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="eq-h">
@@ -1293,14 +1349,18 @@ function drawPopNow() {
     const sort = ui.statSort || { k: 'wins', d: -1 };
     const th = (k, cls, t, inner) => `<th scope="col" class="sortable ${cls || ''}${sort.k === k ? ' on' : ''}" data-sort="${k}" tabindex="0" role="columnheader" aria-sort="${sort.k === k ? (sort.d < 0 ? 'descending' : 'ascending') : 'none'}" aria-label="${esc(t)}" title="${esc(t)}">${inner}${sort.k === k ? `<i class="arr" aria-hidden="true">${sort.d < 0 ? '▼' : '▲'}</i>` : ''}</th>`;
     layer.innerHTML = `<div class="scrim" id="scrim"><div class="pop" role="dialog" aria-modal="true" aria-labelledby="st-h">
-      <div class="pop-head"><div><h2 id="st-h">Stats</h2></div>
+      <div class="pop-head"><div><div class="sub">${esc(seasonLabel(statSeason()))}</div><h2 id="st-h">Stats</h2></div>
         <div class="hd-btns"><button class="close${ui.statLegend ? ' on' : ''}" id="lg-btn" aria-label="Legend" aria-expanded="${!!ui.statLegend}" title="What the icons mean">?</button><button class="close" id="x" aria-label="Close">${X}</button></div></div>
+      ${seasonCount() > 1 ? `<div class="season-wrap"><select class="season-pick" id="season-pick" aria-label="Season">${[...Array(seasonCount()).keys()].map(k => seasonCount() - k).concat(0).map(n => `<option value="${n}"${statSeason() === n ? ' selected' : ''}>${n === 0 ? 'All time' : 'Season ' + n + (n === seasonCount() ? ' (current)' : '')}</option>`).join('')}</select></div>` : ''}
       ${rows.length ? `${ui.statLegend ? `<div class="legend" aria-label="Legend">${STAT_COLS.map(c => `<span class="lg ${c.cls || ''}">${c.i}${c.l}</span>`).join('')}</div>` : ''}
         <table class="stats"><thead><tr>${th('name', '', 'Player', 'Player')}${STAT_COLS.map(c => th(c.k, c.cls, c.t, c.i)).join('')}</tr></thead>
         <tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td>${STAT_COLS.map(c => `<td>${c.v(r)}</td>`).join('')}</tr>`).join('')}</tbody></table>
-        ${(a => a ? `<div class="avg-cap">Totals</div><div class="avgs"><div class="avg"><b>${a.games}</b><span>Games</span></div><div class="avg"><b>${a.early}</b><span>Ended early</span></div><div class="avg"><b>${a.moons}</b><span>Moonshots</span></div></div><div class="avg-cap">Averages per game</div><div class="avgs four"><div class="avg"><b>${a.avgPlayers}</b><span>Players</span></div><div class="avg"><b>${a.avgHands}</b><span>Hands</span></div><div class="avg"><b>${a.avgMoons}</b><span>Moonshots</span></div><div class="avg"><b>${a.completion}</b><span>Finished</span></div></div>` : '')(groupStats())}`
-        : `<p class="hint">${rosterDb ? 'No finished games yet. Stats show up here after your first game.' : 'Stats aren’t available right now.'}</p>`}
+        ${(a => a ? `<div class="avg-cap">Totals</div><div class="avgs four"><div class="avg"><b>${a.games}</b><span>Games</span></div><div class="avg"><b>${a.early}</b><span>Ended early</span></div><div class="avg"><b>${a.moons}</b><span>Moonshots</span></div><div class="avg"><b>${a.sharts}</b><span>Failed moonshots</span></div></div><div class="avg-cap">Averages per game</div><div class="avgs five"><div class="avg"><b>${a.avgPlayers}</b><span>Players</span></div><div class="avg"><b>${a.avgHands}</b><span>Hands</span></div><div class="avg"><b>${a.avgMoons}</b><span>Moonshots</span></div><div class="avg"><b>${a.avgSharts}</b><span>Failed moonshots</span></div><div class="avg"><b>${a.completion}</b><span>Finished</span></div></div>` : '')(groupStats())}`
+        : `<p class="hint">${rosterDb ? (seasonCount() > 1 && statSeason() === seasonCount() ? 'No finished games yet this season.' : 'No finished games yet. Stats show up here after your first game.') : 'Stats aren’t available right now.'}</p>`}
+      ${canEdit() && SEASONS ? `<button class="link new-season" id="ns">Start a new season</button>` : ''}
     </div></div>`;
+    if ($('#season-pick')) $('#season-pick').onchange = e => { ui.statSeason = Number(e.target.value); drawPop(); };
+    if ($('#ns')) $('#ns').onclick = () => openPop('seasonq');
     $('#lg-btn').onclick = () => { ui.statLegend = !ui.statLegend; drawPop(); };
     layer.querySelectorAll('th[data-sort]').forEach(h => {
       const go = () => {
